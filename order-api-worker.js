@@ -715,7 +715,7 @@ function renderRealstatCentralHtml_(stats) {
       <div class="stat-icon">⏰</div>
       <div class="stat-value">${peakText}</div>
       <div class="stat-label">ชั่วโมงยอดนิยม</div>
-      <div class="stat-sub">ช่วงเวลาที่มีคนสั่งมากที่สุดเดือนนี้ (ตู้ Central Fest)</div>
+      <div class="stat-sub">ช่วงเวลาที่มีคนสั่งมากที่สุดเดือนนี้</div>
     </div>
   </div>
 
