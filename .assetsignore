@@ -5,7 +5,7 @@ business-data/
 Design/
 Facebook Post/
 node_modules/
-.git/
+.git
 .wrangler/
 .claude/
 android-widget/
