@@ -176,7 +176,7 @@ async function handleOrder(request, env) {
     `⚖️ จำนวน: ${qty} กก.`,
     `💰 ยอดรวม: ฿${Number(total).toLocaleString()} (ไม่รวมค่าส่ง)`,
     `📍 ที่อยู่: ${address}`,
-    deliveryDateText ? `📅 วันที่ต้องการของ: ${deliveryDateText}` : null,
+    deliveryDateText ? `📅 ${order.delivered ? 'วันที่รับของ' : 'วันที่ต้องการของ'}: ${deliveryDateText}` : null,
     note ? `📝 หมายเหตุ: ${note}` : null,
     '─────────────────',
     `🕐 ${now}`,
@@ -1246,8 +1246,11 @@ async function parseOrderFromMessage(text, customers, env) {
     'คุณคือผู้ช่วยแปลงข้อความแจ้งออเดอร์ส้มที่แอดมินพิมพ์ในแชทกลุ่ม ให้เป็นออเดอร์แบบมีโครงสร้าง',
     'ตอบกลับเป็น JSON ล้วนๆ เท่านั้น ห้ามมีข้อความอื่นนอก JSON และห้ามใช้ markdown code fence',
     'รูปแบบ JSON ที่ต้องตอบ:',
-    '{"isOrder":boolean,"name":string,"phone":string,"line":string,"qty":number,"address":string,"deliveryDate":string|null,"note":string,"confidence":number,"missingFields":string[],"matchedCustomer":string|null}',
+    '{"isOrder":boolean,"delivered":boolean,"name":string,"phone":string,"line":string,"qty":number,"address":string,"deliveryDate":string|null,"note":string,"confidence":number,"missingFields":string[],"matchedCustomer":string|null}',
     '- isOrder: false ถ้าข้อความนี้ไม่ได้พูดถึงการสั่งซื้อส้มเลย (เช่น ทักทาย คุยเรื่องอื่น) — ฟิลด์อื่นใส่ค่าว่าง/0 ได้',
+    '- กลุ่มนี้ใช้จดการขายส้มโดยเฉพาะ: ข้อความที่มีชื่อคนหรือร้าน พร้อมจำนวน (กก./กิโล/โล/ถุง) ถือเป็นออเดอร์ แม้ไม่มีคำว่า "ส้ม" และแม้จะเป็นการแจ้งว่าขายหรือรับของไปแล้ว',
+    '- delivered: true ถ้าข้อความบอกว่าลูกค้ารับของไปแล้ว/ส่งแล้ว (เช่น "รับไปเมื่อวานแล้ว") กรณีนี้ deliveryDate คือวันที่รับจริง (ไม่ระบุวัน = วันนี้) และไม่ต้องใส่ phone, address ใน missingFields',
+    '- qty: จำนวนกิโลกรัมรวม (เช่น "2kg 1 ถุง" = 2) ส่วนจำนวนถุงให้ใส่ใน note',
     '- ราคาส้ม 60 บาทต่อกิโลกรัม ถ้าไม่ได้ระบุจำนวนเงินในข้อความ ไม่ต้องคำนวณ total เอง (ไม่มีฟิลด์ total ในผลลัพธ์)',
     '- deliveryDate: แปลงเป็น YYYY-MM-DD ถ้าระบุมา (เช่น "พรุ่งนี้" ให้คำนวณจากวันที่ปัจจุบันที่ให้ไว้) ไม่งั้นใส่ null',
     '- confidence (0-1): มั่นใจแค่ไหนว่า parse ถูกต้องครบถ้วนและจับคู่ลูกค้าถูกคน ถ้าชื่อ/เบอร์กำกวมหรือจับคู่ได้หลายคน ให้ confidence ต่ำ',
@@ -1290,6 +1293,7 @@ async function parseOrderFromMessage(text, customers, env) {
   const parsed = JSON.parse(match[0]);
   return {
     isOrder: !!parsed.isOrder,
+    delivered: parsed.delivered === true,
     name: parsed.name || '',
     phone: parsed.phone || '',
     line: parsed.line || '',
@@ -1327,6 +1331,7 @@ function buildOrderSummaryText(order) {
     : null;
   return [
     '🍊 บันทึกออเดอร์จากข้อความ',
+    order.delivered ? '📦 สถานะ: ส่งแล้ว' : null,
     '─────────────────',
     `👤 ชื่อ: ${order.name || '(ไม่ระบุ)'}`,
     order.phone ? `📞 เบอร์: ${order.phone}` : null,
@@ -1536,6 +1541,7 @@ async function saveOrderToSheet(env, order, id) {
     qty: order.qty, total, address: order.address,
     deliveryDate: order.deliveryDate, note: order.note,
   });
+  if (order.delivered) await ofd.updateOrderStatus(env.DB, id, 'delivered');
   await invalidateCaches_(env);
 }
 
@@ -1560,7 +1566,13 @@ async function handleIncomingText(event, env) {
     return;
   }
 
-  if (!parsed.isOrder) return; // ข้อความคุยเล่นทั่วไป ไม่ใช่ออเดอร์ — เงียบไว้ ไม่ตอบกลับ
+  if (!parsed.isOrder) {
+    // ข้อความคุยเล่นเงียบไว้ แต่ถ้ามีจำนวนสินค้าอยู่ ต้องบอกว่าไม่ได้บันทึก ไม่ให้หายเงียบ
+    if (/\d\s*(kg|กก|กิโล|โล|ถุง)/i.test(text)) {
+      await replyToLine(env, replyToken, [{ type: 'text', text: '⚠️ ข้อความนี้ยังไม่ได้บันทึกเป็นออเดอร์ครับ ถ้าต้องการบันทึก ลองพิมพ์ ชื่อ + จำนวนกิโล อีกครั้ง หรือกรอกในแดชบอร์ด' }]);
+    }
+    return;
+  }
 
   const orderId = generateOrderId();
   try {
