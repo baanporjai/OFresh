@@ -750,15 +750,18 @@ const chartDefaults = {
 };
 
 // ── MACHINE FILTER ── เลือกตู้ด้วย checkbox (หลายตู้ได้) window._allRows = ดิบทุกตู้, window._rows = หลังกรอง
-// ค่าเริ่มต้น: ติ๊กทุกตู้ ยกเว้นตู้งานวันเดียว (Montfort)
+// ค่าเริ่มต้น: ติ๊กเฉพาะ Central Fest + Central Airport
 let selectedMachines = null; // Set ของชื่อตู้ที่ติ๊ก; null = ยังไม่เคยเลือก ใช้ค่าเริ่มต้น
 
 function renderMachineFilter(allRows) {
-  const machines = Array.from(new Set(allRows.map(r => r.machine).filter(Boolean))).sort();
+  // เรียงตามยอดขายรวม (บาท) มากไปน้อย
+  const sales = {};
+  allRows.forEach(r => { if (r.machine) sales[r.machine] = (sales[r.machine] || 0) + r.price; });
+  const machines = Object.keys(sales).sort((a, b) => sales[b] - sales[a]);
   const wrap = document.getElementById('machineFilterWrap');
   if (machines.length < 2) { wrap.style.display = 'none'; return; }
   wrap.style.display = '';
-  if (selectedMachines === null) selectedMachines = new Set(machines.filter(m => !/montfort/i.test(m)));
+  if (selectedMachines === null) selectedMachines = new Set(machines.filter(m => /central/i.test(m)));
   document.getElementById('machineFilterTabs').innerHTML = machines.map(m =>
     `<label class="machine-check"><input type="checkbox" value="${m}" ${selectedMachines.has(m) ? 'checked' : ''} onchange="onMachineFilterChange(this)"><span>${machineLabel(m)}</span></label>`
   ).join('');
@@ -772,7 +775,7 @@ function onMachineFilterChange(el) {
 }
 
 function applyMachineFilter(allRows) {
-  if (selectedMachines === null) return allRows.filter(r => !/montfort/i.test(r.machine || ''));
+  if (selectedMachines === null) return allRows.filter(r => /central/i.test(r.machine || ''));
   return allRows.filter(r => selectedMachines.has(r.machine));
 }
 
