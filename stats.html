@@ -269,7 +269,9 @@ body { font-family: 'Prompt', sans-serif; background: var(--off-white); color: v
   padding: 12px 18px; margin-bottom: 20px; box-shadow: var(--shadow);
 }
 .machine-filter-label { font-size: .85rem; font-weight: 700; color: var(--text); display: flex; align-items: center; gap: 8px; }
-.machine-filter-bar .metric-toggle { flex-wrap: wrap; }
+.machine-checks { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.machine-check { display: inline-flex; align-items: center; gap: 7px; font-size: .88rem; font-weight: 600; color: var(--text); cursor: pointer; }
+.machine-check input { width: 18px; height: 18px; accent-color: var(--orange); cursor: pointer; }
 
 /* ── COMPARISON ── */
 .compare-list { display: flex; flex-direction: column; gap: 0; }
@@ -480,7 +482,7 @@ footer a { color: var(--orange); text-decoration: none; }
   <!-- MACHINE FILTER — โผล่ก็ต่อเมื่อข้อมูลมีมากกว่า 1 ตู้เท่านั้น -->
   <div class="machine-filter-bar" id="machineFilterWrap" style="display:none">
     <div class="machine-filter-label">🥤 <span data-th="แสดงข้อมูลตู้" data-en="Show machine">แสดงข้อมูลตู้</span></div>
-    <div class="metric-toggle" id="machineFilterTabs"></div>
+    <div class="machine-checks" id="machineFilterTabs"></div>
   </div>
 
   <!-- SILENCE ALERT -->
@@ -747,33 +749,31 @@ const chartDefaults = {
   }
 };
 
-// ── MACHINE FILTER ── กรองข้อมูลตามตู้ (window._allRows = ดิบทั้งหมดทุกตู้, window._rows = หลังกรองแล้ว
-// ใช้เป็น input ให้ทุกกราฟ/สรุปในหน้านี้) ค่าเริ่มต้น 'all' คือรวมทุกตู้ ตามที่ธุรกิจต้องการ
-let machineFilter = 'all';
+// ── MACHINE FILTER ── เลือกตู้ด้วย checkbox (หลายตู้ได้) window._allRows = ดิบทุกตู้, window._rows = หลังกรอง
+// ค่าเริ่มต้น: ติ๊กทุกตู้ ยกเว้นตู้งานวันเดียว (Montfort)
+let selectedMachines = null; // Set ของชื่อตู้ที่ติ๊ก; null = ยังไม่เคยเลือก ใช้ค่าเริ่มต้น
 
 function renderMachineFilter(allRows) {
-  const isTh = currentLang === 'th';
   const machines = Array.from(new Set(allRows.map(r => r.machine).filter(Boolean))).sort();
   const wrap = document.getElementById('machineFilterWrap');
   if (machines.length < 2) { wrap.style.display = 'none'; return; }
   wrap.style.display = '';
-  const allLabel = isTh ? 'ทุกตู้' : 'All machines';
-  document.getElementById('machineFilterTabs').innerHTML = [
-    `<button type="button" data-machine="all" onclick="onMachineFilterChange('all')">${allLabel}</button>`,
-    ...machines.map(m => `<button type="button" data-machine="${m}" onclick="onMachineFilterChange('${m}')">${machineLabel(m)}</button>`)
-  ].join('');
-  document.querySelectorAll('#machineFilterTabs button').forEach(b => b.classList.toggle('active', b.dataset.machine === machineFilter));
+  if (selectedMachines === null) selectedMachines = new Set(machines.filter(m => !/montfort/i.test(m)));
+  document.getElementById('machineFilterTabs').innerHTML = machines.map(m =>
+    `<label class="machine-check"><input type="checkbox" value="${m}" ${selectedMachines.has(m) ? 'checked' : ''} onchange="onMachineFilterChange(this)"><span>${machineLabel(m)}</span></label>`
+  ).join('');
 }
 
-function onMachineFilterChange(val) {
-  machineFilter = val;
-  document.querySelectorAll('#machineFilterTabs button').forEach(b => b.classList.toggle('active', b.dataset.machine === machineFilter));
+function onMachineFilterChange(el) {
+  if (el.checked) selectedMachines.add(el.value);
+  else if (selectedMachines.size > 1) selectedMachines.delete(el.value);
+  else { el.checked = true; return; } // ต้องเหลืออย่างน้อย 1 ตู้
   render(applyMachineFilter(window._allRows));
 }
 
 function applyMachineFilter(allRows) {
-  // "ทุกตู้" ไม่รวมตู้งานวันเดียว (Montfort) ทุกสถิติ — ยังเลือกดู Montfort แยกรายตู้ได้
-  return machineFilter === 'all' ? allRows.filter(r => !/montfort/i.test(r.machine || '')) : allRows.filter(r => r.machine === machineFilter);
+  if (selectedMachines === null) return allRows.filter(r => !/montfort/i.test(r.machine || ''));
+  return allRows.filter(r => selectedMachines.has(r.machine));
 }
 
 let dailyMonthFilter = 'recent30';
