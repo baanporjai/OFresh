@@ -772,7 +772,8 @@ function onMachineFilterChange(val) {
 }
 
 function applyMachineFilter(allRows) {
-  return machineFilter === 'all' ? allRows : allRows.filter(r => r.machine === machineFilter);
+  // "ทุกตู้" ไม่รวมตู้งานวันเดียว (Montfort) ในสถิติรายวัน/ชั่วโมง/กราฟ (ยอดรวมแก้ว+เงินยังนับ) — เลือกดูแยกรายตู้ได้
+  return machineFilter === 'all' ? allRows.filter(r => !/montfort/i.test(r.machine || '')) : allRows.filter(r => r.machine === machineFilter);
 }
 
 let dailyMonthFilter = 'recent30';
@@ -1224,7 +1225,8 @@ function render(rows) {
   const isTh = currentLang==='th';
 
   // Revenue
-  const totalRevenue = rows.reduce((s,r)=>s+r.price,0);
+  const totRows = (machineFilter==='all' && window._allRows) ? window._allRows : rows;
+  const totalRevenue = totRows.reduce((s,r)=>s+r.price,0);
 
   // Days
   const days = new Set(rows.map(r=>r.datetime.toDateString())).size;
@@ -1252,7 +1254,7 @@ function render(rows) {
   const sortedPay = Object.entries(payCounts).sort((a,b)=>b[1]-a[1]);
 
   // KPI
-  animateNum('kpiTotal',N);
+  animateNum('kpiTotal',totRows.length);
   animateNum('kpiRevenue',totalRevenue);
   animateNum('kpiDays',days);
   animateNum('kpiPeakDay',bestCount);
