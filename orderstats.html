@@ -704,6 +704,7 @@ function renderDailyChart(rows) {
   rows.forEach(r => { const k = r.datetime.toDateString(); if (k in sums) sums[k] += r.qty; });
   const labels = Object.keys(sums).map(k => new Date(k).toLocaleDateString(currentLang==='th'?'th-TH':'en-US',{day:'2-digit',month:'short'}));
   const data = Object.values(sums);
+  const dayKeys = Object.keys(sums);
   const avg = data.reduce((a,b)=>a+b,0)/data.length;
   document.getElementById('dailyBadge').textContent = `${currentLang==='th'?'เฉลี่ย':'Avg'} ${avg.toFixed(1)} ${currentLang==='th'?'กก./วัน':'kg/day'}`;
 
@@ -716,10 +717,34 @@ function renderDailyChart(rows) {
         borderRadius:6, borderSkipped:false,
       }]
     },
-    options: { ...chartDefaults, plugins: { legend:{display:false}, tooltip: {
+    options: { ...chartDefaults,
+      onClick: (_e, els) => { if (els.length) showDayOrders(dayKeys[els[0].index]); },
+      onHover: (e, els) => { const c = e.native && e.native.target; if (c) c.style.cursor = els.length ? 'pointer' : 'default'; },
+      plugins: { legend:{display:false}, tooltip: {
       callbacks: { label: ctx => ` ${ctx.raw.toFixed(1)} ${currentLang==='th'?'กก.':'kg'}` }
     }}}
   });
+}
+
+// คลิกแท่งในกราฟรายวัน -> รายการออเดอร์ของวันนั้น (คลิกแต่ละรายการเพื่อดูรายละเอียดเต็ม)
+function showDayOrders(dateStr) {
+  const isTh = currentLang==='th';
+  const list = (window._rows || []).filter(r => r.datetime.toDateString() === dateStr).sort((a,b) => a.datetime - b.datetime);
+  window._dayOrders = list;
+  const locale = isTh ? 'th-TH' : 'en-US';
+  const qty = list.reduce((a,r) => a + r.qty, 0), rev = list.reduce((a,r) => a + r.total, 0);
+  document.getElementById('modalTitle').textContent = new Date(dateStr).toLocaleDateString(locale, { day:'numeric', month:'long', year:'numeric' });
+  const sub = document.getElementById('modalSub');
+  sub.style.display = '';
+  sub.textContent = list.length
+    ? `${list.length} ${isTh?'ออเดอร์':'orders'} · ${qty.toLocaleString(undefined,{maximumFractionDigits:1})} ${isTh?'กก.':'kg'} · ฿${rev.toLocaleString()}`
+    : (isTh ? 'ไม่มีออเดอร์ในวันนี้' : 'No orders on this day');
+  document.getElementById('modalBody').innerHTML = list.map((r,i) => `
+    <div class="modal-row" style="cursor:pointer" onclick="showOrderDetail(window._dayOrders[${i}])">
+      <span class="k">${r.datetime.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'})} · ${escAttr(r.name)}${r.address ? ' · ' + escAttr(r.address) : ''}</span>
+      <span class="v">${r.qty} ${isTh?'กก.':'kg'} · ฿${r.total.toLocaleString()}</span>
+    </div>`).join('');
+  document.getElementById('orderModal').classList.add('show');
 }
 
 function renderMonthlyChart(rows) {
