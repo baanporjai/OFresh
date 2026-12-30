@@ -1239,6 +1239,39 @@ function prefilterCustomers(text, customers, limit = 8) {
   return customers.slice().sort((a, b) => b.orderCount - a.orderCount).slice(0, 3);
 }
 
+// แม่แนนสั่งให้ไปส่งที่ ธ.ออมสิน เป็นลิสต์ "ชื่อ - N โล" หลายบรรทัด -> ออเดอร์เดียว ชื่อ ธ.ออมสิน
+// รวมกิโลทั้งหมดด้วยโค้ด (ไม่ให้ AI บวกเลขเอง) และใส่รายชื่อแต่ละคนไว้ใน note
+function parseBulkDeliveryList(text) {
+  const lines = String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const items = [];
+  const header = [];
+  for (const l of lines) {
+    const m = l.match(/^(.+?)\s*[-–—:：]?\s*(\d+(?:\.\d+)?)\s*(?:โล|กก\.?|กิโล(?:กรัม)?|kg)?\s*$/i);
+    if (m && m[1].trim() && !/\d/.test(m[1])) items.push({ who: m[1].trim().replace(/\s+/g, ' '), kg: Number(m[2]) });
+    else if (!items.length) header.push(l);
+    else return null; // มีข้อความอื่นปนท้ายลิสต์ -> ให้ AI อ่านตามเดิม
+  }
+  const head = header.join(' ');
+  if (items.length < 3 || !/ออมสิน/.test(head)) return null;
+  const total = Math.round(items.reduce((a, i) => a + i.kg, 0) * 100) / 100;
+  const byMom = /แม่แนน|แม่\s*แนน/.test(head);
+  const noteList = items.map((i) => `${i.who} ${i.kg} กก.`).join(', ');
+  return {
+    isOrder: true,
+    delivered: false,
+    name: 'ธ.ออมสิน',
+    phone: '',
+    line: '',
+    qty: total,
+    address: 'ธ.ออมสิน',
+    deliveryDate: /พรุ่งนี้/.test(head) ? '' : new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' }),
+    note: `${byMom ? 'แม่แนนสั่ง ' : ''}รวม ${total} กก. (${items.length} ราย): ${noteList}`,
+    confidence: 1,
+    missingFields: [],
+    matchedCustomer: null,
+  };
+}
+
 async function parseOrderFromMessage(text, customers, env) {
   const knownCustomers = prefilterCustomers(text, customers);
 
@@ -1559,7 +1592,7 @@ async function handleIncomingText(event, env) {
   const customers = await getCustomerHistory(env);
   let parsed;
   try {
-    parsed = await parseOrderFromMessage(text, customers, env);
+    parsed = parseBulkDeliveryList(text) || await parseOrderFromMessage(text, customers, env);
   } catch (err) {
     console.error('parseOrderFromMessage failed:', err);
     await replyToLine(env, replyToken, [{ type: 'text', text: '⚠️ บอทอ่านข้อความนี้ไม่สำเร็จ รบกวนพิมพ์รายละเอียดออเดอร์อีกครั้งครับ' }]);
