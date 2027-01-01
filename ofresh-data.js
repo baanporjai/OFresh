@@ -145,10 +145,11 @@ const NAYAX_COLUMNS = [
 ];
 const NAYAX_HEADER_DEFAULT = [...NAYAX_COLUMNS.map((c) => c[0]), 'date'].join(',');
 
+// หมายเหตุ: ไม่รวมรายการที่ card_type_desc = "MIFARE received as Hexadecimal" (ไม่นับเป็นแก้ว/ยอดขาย ตามที่เจ้าของกำหนด) — แถวยังอยู่ใน D1 เพื่อไม่ให้อัปโหลดซ้ำแล้วถูกนับใหม่
 export async function nayaxCsv(db) {
   const header = await metaGet(db, 'nayax_header', NAYAX_HEADER_DEFAULT);
   const cols = NAYAX_COLUMNS.map((c) => c[1]);
-  const rows = await db.prepare(`SELECT ${cols.join(', ')}, sale_date FROM nayax_sales ORDER BY rowid`).all();
+  const rows = await db.prepare(`SELECT ${cols.join(', ')}, sale_date FROM nayax_sales WHERE card_type_desc NOT LIKE 'MIFARE received as Hexadecimal%' ORDER BY rowid`).all();
   return [header, ...rows.results.map((r) => csvLine([...cols.map((c) => r[c]), r.sale_date]))].join('\n') + '\n';
 }
 
